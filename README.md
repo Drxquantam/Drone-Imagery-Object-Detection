@@ -1,173 +1,152 @@
-# ATEM-Enhanced Small Object Detection in Drone Imagery
+# Feature-Level versus Image-Level Strategies for Tiny Object Detection in UAV Imagery
 
-ATEM-Enhanced Small Object Detection is a reproducible pipeline for improving small object detection in aerial images using YOLOv8m, Adaptive Tone Enhancement (ATEM), and rare-class guided oversampling.
+A compute-matched study of small and tiny object detection in drone images on **VisDrone2019-DET**, using YOLOv8m.
 
-## Overview
+This work compares two ways of helping a detector see tiny objects:
 
-Detecting small objects in drone imagery is difficult due to low resolution, poor contrast, and class imbalance. This project focuses on improving detection performance through data-centric enhancements rather than modifying the model architecture.
+- **Feature level:** adding a high-resolution **stride-4 (P2) detection head** to YOLOv8m.
+- **Image level:** enhancing the input images with our **ATEM** module and applying **rare-class oversampling** during training.
 
-The pipeline improves:
+All four combinations are trained on the full VisDrone training set with the **same GPU-time budget** (5 hours each on one Tesla T4). They are then evaluated with the size-wise protocol of HR-FPN (Chen et al., IEEE TCSVT 2024).
 
-- Visibility of small objects
-- Training distribution across classes
-- Label quality by removing noisy annotations
+## Experiments
 
-The approach is practical, lightweight, and easy to reproduce.
+| Name | Model | Training data |
+|---|---|---|
+| `baseline` | YOLOv8m | raw images |
+| `p2` | YOLOv8m + P2 head | raw images |
+| `atem_os` | YOLOv8m | ATEM images + rare-class oversampling |
+| `p2_atem_os` | YOLOv8m + P2 head | ATEM images + rare-class oversampling |
 
 ## Method
 
-### Pipeline
+### Stride-4 (P2) detection head
 
-```
-Raw Dataset (VisDrone)
-        ↓
-Annotation Conversion (to YOLO format)
-        ↓
-Tiny Box Filtering
-        ↓
-ATEM Image Enhancement
-        ↓
-Rare-Class Guided Oversampling
-        ↓
-YOLOv8m Training (AdamW + Augmentations)
-        ↓
-Evaluation (mAP, Precision, Recall)
-```
+YOLOv8m normally predicts at strides 8, 16 and 32. The P2 variant (`yolov8m-p2.yaml`) adds a fourth head at stride 4. At a 1024×1024 input this gives a 256×256 prediction grid, so objects only a few pixels wide still cover several grid cells. COCO-pretrained YOLOv8m weights are transferred into the P2 model wherever the layers match.
 
 ### Adaptive Tone Enhancement Module (ATEM)
 
-Enhances visibility of weak and distant objects using:
+Each training and validation image goes through these steps in order:
 
-- Gamma correction (brightens dark regions)
-- CLAHE on luminance channel (improves local contrast)
-- Unsharp masking (sharpens edges)
-- Bilateral filtering (reduces noise while preserving structure)
+1. Gamma correction, γ = 1.45
+2. CLAHE on the L channel (LAB colour space), clip limit 3.5, 8×8 tiles
+3. Unsharp masking, λ = 0.75, σ = 1.1
+4. Bilateral filtering, d = 5, σ = 35
 
-### Tiny Box Filtering
+### Rare-class oversampling
 
-Very small bounding boxes are removed during preprocessing:
+- For each class, compute the fraction of training images that contain it.
+- Classes present in fewer than **30%** of training images are marked as rare.
+- Each training image that contains a rare class is duplicated, at most **3** times.
+- The validation set is never changed.
 
-```
-width < 0.006 or height < 0.006 → discard
-```
+On the full dataset this grows the training set from 6,471 to 9,310 images (+43.9%).
 
-This reduces noisy supervision and stabilizes training.
+## Evaluation protocol (HR-FPN style)
 
-### Rare-Class Guided Oversampling
+- AP at IoU 0.5, at most 1000 detections per image, NMS IoU 0.5, confidence threshold 0.001
+- Object sizes measured after resizing images to 1024×1024
+- Size bins:
 
-Instead of naive duplication, the method:
+| Bin | Area (pixels at 1024×1024) |
+|---|---|
+| tiny, t1 | < 8² |
+| tiny, t2 | 8² – 16² |
+| small, s1 | 16² – 24² |
+| small, s2 | 24² – 32² |
+| medium | 32² – 96² |
+| large | > 96² |
 
-- Computes image-level class frequency
-- Marks rare classes (frequency < 0.12)
-- Duplicates images containing rare classes (up to 5 times)
+Object-scale statistics of VisDrone2019-DET at 1024×1024:
 
-This increases exposure to underrepresented classes without altering validation data.
+| Split | Images | Objects | Tiny % | Small % | Medium % | Large % |
+|---|---|---|---|---|---|---|
+| train | 6,471 | 343,204 | 33.2 | 35.2 | 28.4 | 3.1 |
+| val | 548 | 38,759 | 27.6 | 38.8 | 30.7 | 2.9 |
 
 ## Results
 
-| Model                             | Precision | Recall | mAP@0.5 |
-|----------------------------------|----------|--------|---------|
-| YOLOv8m (Baseline)               | 0.68     | 0.34   | 0.324   |
-| ATEM + Oversampling + YOLOv8m    | 0.75     | 0.45   | 0.426   |
+Training used the full official train split (6,471 images); results are on the official val split (548 images). All values are AP at IoU 0.5, in %.
 
-The proposed approach improves mAP@0.5 by 0.102, demonstrating the effectiveness of improving input quality and training distribution.
+| Model | AP50 | AP_t | AP_s | AP_m | AP_l | AP_t1 | AP_t2 | AP_s1 | AP_s2 | Params (M) | GFLOPs | Epochs in 5 h |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| baseline | 51.4 | 24.8 | **50.1** | **66.1** | 68.9 | 12.2 | 27.4 | 44.7 | **56.7** | 25.9 | 202.5 | 34 |
+| p2 | **51.5** | **26.2** | 49.3 | 65.3 | 68.8 | 13.2 | **28.8** | 45.8 | 54.4 | 25.1 | 252.2 | 23 |
+| atem_os | 50.7 | 24.4 | 49.4 | 64.7 | **72.8** | 10.3 | 27.1 | 43.8 | 56.0 | 25.9 | 202.5 | 26 |
+| p2_atem_os | **51.5** | 25.9 | **50.2** | 65.2 | 70.2 | **14.7** | 28.5 | **45.9** | 55.4 | 25.1 | 252.2 | 17 |
 
-## Dataset
+**Main findings**
 
-Dataset used: VisDrone
+- The P2 head improves tiny-object AP (AP_t 24.8 → 26.2). The combined model gives the largest gain on the smallest objects (AP_t1 12.2 → 14.7).
+- Overall AP50 barely changes (51.4 → 51.5). Gains on tiny objects are offset by small losses on medium objects.
+- ATEM + oversampling alone does not help under a fixed time budget (50.7 AP50). The extra images mean fewer epochs fit into 5 hours (26 vs 34).
+- The P2 head costs about 25% more GFLOPs and trains fewer epochs in the same time.
 
-Characteristics:
+**Limitations:** each model was trained once (one seed). Differences of about 1 AP point are within normal run-to-run variation, so the results should be read as trends, not definitive gains.
 
-- High object density
-- Large scale variation
-- Significant class imbalance
-
-## Training Configuration
+## Repository structure
 
 ```
-Model: YOLOv8m
-Epochs: 50
-Image size: 896
-Batch size: 4
-Optimizer: AdamW
-Learning rate: 0.0004
-Weight decay: 0.0005
-Validation split: 20%
+train_kaggle.py           main script: builds datasets, trains the 4 experiments, evaluates, writes tables and figures
+model.py                  earlier Colab pipeline (ATEM + oversampling, 20% random val split); kept for reference
+requirements.txt
+kaggle_results_full/
+  tables/                 dataset scales, ablation, small-scale AP and per-class AP (.md and .tex)
+  figures/                PR curves and qualitative comparison
+  results_summary.csv/json
+paper/
+  main.tex                paper source (IEEEtran)
+  make_figures.py         regenerates all paper figures from paper/data
+  data/                   per-experiment results and training curves
+  figures/                paper figures
 ```
 
-Augmentations include mosaic, mixup, flipping, scaling, and HSV adjustments.
+## How to run (Kaggle)
 
-## Implementation Details
+The full run needs about 22 GPU-hours, so it is split into two Kaggle commits.
 
-The code implements a complete pipeline:
+1. Create a Kaggle notebook and paste or import `train_kaggle.py`.
+2. Add a VisDrone2019-DET dataset that has **both** the train and val folders as input. The original VisDrone annotations and YOLO-format labels both work.
+3. Settings: Accelerator **GPU T4**, Internet **On**, Persistence **Files only**.
+4. **Commit 1:** set `RUN_EXPERIMENTS = ["baseline", "p2"]`, then click Save & Run All (Commit).
+5. **Commit 2:** add commit 1's output as an input (Add Input → Your Work). Then set `RUN_EXPERIMENTS = ["atem_os", "p2_atem_os"]` and commit again.
 
-- Automatic dataset extraction from ZIP
-- Conversion from VisDrone annotations to YOLO format
-- Class ID remapping
-- ATEM-based image preprocessing
-- Rare-class oversampling on training split
-- Training and validation using Ultralytics YOLOv8
-- Generation of evaluation plots and prediction outputs
+Commit 2 reads commit 1's results and writes the final tables and figures for all four models.
 
-## Installation
+Main settings in `train_kaggle.py`:
+
+| Setting | Value |
+|---|---|
+| Image size | 1024 |
+| Batch | 4 |
+| Optimizer | AdamW, lr0 = 0.0004, weight decay = 0.0005 |
+| Time budget | `TRAIN_HOURS = 5.0` per model |
+| Seed | 42 |
+
+**Local smoke test** (CPU, tiny model, 1 epoch):
 
 ```bash
-git clone https://github.com/Drxquantam/Drone-Imagery-Object-Detection
-cd Drone-Imagery-Object-Detection
-
 pip install -r requirements.txt
+SMOKE_TEST=1 DATA_ROOT=<folder with train and val folders> python train_kaggle.py
 ```
 
-## Usage
-
-Run training pipeline:
+**Regenerate the paper figures:**
 
 ```bash
-python model.py
+cd paper
+python make_figures.py <path to VisDrone2019-DET-val> data
 ```
 
-## Outputs
+## References
 
-```
-runs/
- ├── baseline_yolov8m_maxperf/
- ├── novelty_atem_oversample_yolov8m_maxperf/
- ├── baseline_pred_clean_maxperf/
- ├── novelty_pred_clean_maxperf/
-```
-
-## Inference
-
-```python
-model.predict(
-    source="image.jpg",
-    conf=0.3,
-    iou=0.6
-)
-```
-
-## Key Takeaways
-
-- Performance can be improved significantly without changing model architecture
-- Enhancing input quality is critical for small object detection
-- Addressing class imbalance improves generalization
-- The pipeline is modular and easy to extend
-
-## Contributing
-
-Contributions are welcome!
-If you'd like to improve this project, feel free to:
-
-* Fork the repository
-* Create a new branch
-* Submit a pull request
-
----
+- P. Zhu et al., "Detection and Tracking Meet Drones Challenge," IEEE TPAMI, vol. 44, no. 11, 2022 (VisDrone).
+- Z. Chen et al., "High-Resolution Feature Pyramid Network for Small Object Detection on Drone View," IEEE TCSVT, vol. 34, no. 1, 2024 (HR-FPN).
+- Ultralytics YOLOv8: https://github.com/ultralytics/ultralytics
 
 ## Authors
 
-* **Dhruv Rai**
-* **Krish Bansal**
+- **Dhruv Rai**
+- **Krish Bansal**
 
 Department of Computer Science and Engineering,
 Netaji Subhas University of Technology, New Delhi
