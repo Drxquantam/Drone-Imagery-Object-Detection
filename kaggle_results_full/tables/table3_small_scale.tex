@@ -1,0 +1,14 @@
+\begin{table}[t]
+\centering
+\caption{Fine-grained small-object results (\%). t1: <8$^2$, t2: 8$^2$--16$^2$, s1: 16$^2$--24$^2$, s2: 24$^2$--32$^2$ pixels.}
+\begin{tabular}{lccccccc}
+\toprule
+Method & AP\_t1 & AP\_t2 & AP\_t & AP\_s1 & AP\_s2 & AP\_s & AP\_50 \\
+\midrule
+YOLOv8m (baseline) & 12.2 & 27.4 & 24.8 & 44.7 & \textbf{56.7} & 50.1 & 51.4 \\
++ P2 head & 13.2 & \textbf{28.8} & \textbf{26.2} & 45.8 & 54.4 & 49.3 & \textbf{51.5} \\
++ ATEM + OS & 10.3 & 27.1 & 24.4 & 43.8 & 56.0 & 49.4 & 50.7 \\
++ P2 + ATEM + OS & \textbf{14.7} & 28.5 & 25.9 & \textbf{45.9} & 55.4 & \textbf{50.2} & \textbf{51.5} \\
+\bottomrule
+\end{tabular}
+\end{table}

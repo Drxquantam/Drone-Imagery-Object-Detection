@@ -1,0 +1,14 @@
+\begin{table}[t]
+\centering
+\caption{Ablation study on VisDrone2019-DET val (548 images; AP at IoU 0.5, \%). Input 1024$\times$1024, same 5 h training budget per model. OS = rare-class oversampling.}
+\begin{tabular}{lccccccccccc}
+\toprule
+Method & P2 & ATEM & OS & AP\_50 & AP\_t & AP\_s & AP\_m & AP\_l & Params (M) & GFLOPs & Epochs \\
+\midrule
+YOLOv8m (baseline) &  &  &  & 51.4 & 24.8 & 50.1 & \textbf{66.1} & 68.9 & 25.9 & \textbf{202.5} & 34 \\
++ P2 head & \checkmark &  &  & \textbf{51.5} & \textbf{26.2} & 49.3 & 65.3 & 68.8 & \textbf{25.1} & 252.2 & 23 \\
++ ATEM + OS &  & \checkmark & \checkmark & 50.7 & 24.4 & 49.4 & 64.7 & \textbf{72.8} & 25.9 & \textbf{202.5} & 26 \\
++ P2 + ATEM + OS & \checkmark & \checkmark & \checkmark & \textbf{51.5} & 25.9 & \textbf{50.2} & 65.2 & 70.2 & \textbf{25.1} & 252.2 & 17 \\
+\bottomrule
+\end{tabular}
+\end{table}
